@@ -362,6 +362,16 @@ body {
   line-height: 1.4;
 }
 
+.geo-answer-preview {
+  padding: 8px 9px;
+  border: 1px solid #edf0f2;
+  border-radius: 6px;
+  background: #fafbfc;
+  color: #344054;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .geo-badges,
 .geo-chip-row {
   display: flex;
@@ -413,6 +423,26 @@ body {
   color: #1a73e8;
   font-size: 12px;
   text-decoration: none;
+}
+
+.geo-source span {
+  min-width: 0;
+}
+
+.geo-source strong,
+.geo-source em {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.geo-source strong {
+  font-weight: 700;
+}
+
+.geo-source em {
+  margin-top: 2px;
+  color: #4b5563;
+  font-style: normal;
 }
 
 .geo-source small {
@@ -504,8 +534,14 @@ body {
 
 [data-theme="dark"] .geo-stat-value,
 [data-theme="dark"] .geo-run-query,
+[data-theme="dark"] .geo-answer-preview,
 [data-theme="dark"] .geo-diagnostic strong {
   color: #e0e0e0;
+}
+
+[data-theme="dark"] .geo-answer-preview {
+  background: #252525;
+  border-color: #333;
 }
 
 [data-theme="dark"] .geo-run-card {
@@ -521,6 +557,10 @@ body {
 [data-theme="dark"] .geo-source,
 [data-theme="dark"] .geo-diagnostic {
   border-top-color: #333;
+}
+
+[data-theme="dark"] .geo-source em {
+  color: #b8c0cc;
 }
 
 /* Dark theme icons - invert to make dark icons appear light */

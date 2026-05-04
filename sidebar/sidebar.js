@@ -47,6 +47,8 @@ const EDGE_SHORTCUT_STORAGE_KEY = 'edgeShortcutReminderDismissed';
 let isShowingHistoryFavorites = false;
 let currentEditingConversationId = null;
 let currentViewingConversationId = null;
+let geoResultListenerInitialized = false;
+let geoCollectionResults = new Map();
 
 // Helper function to detect if dark theme is currently active
 function isDarkTheme() {
@@ -808,7 +810,40 @@ function setupGeoDashboard() {
 
   document.getElementById('geo-send-selected-btn')?.addEventListener('click', sendGeoQuestionToSelectedProviders);
   document.getElementById('geo-collect-loaded-btn')?.addEventListener('click', collectLoadedGeoAnswers);
+  setupGeoCollectionResultListener();
   renderGeoProviderPicker();
+}
+
+function setupGeoCollectionResultListener() {
+  if (geoResultListenerInitialized) return;
+  geoResultListenerInitialized = true;
+
+  window.addEventListener('message', async (event) => {
+    if (event?.data?.type !== 'INSIDEBAR_SAVE_GEO_RUN_RESULT') return;
+
+    const provider = event.data.provider || 'Unknown';
+    const response = event.data.response || {};
+    geoCollectionResults.set(provider, response);
+
+    const results = Array.from(geoCollectionResults.entries());
+    const savedCount = results.filter(([, item]) => item?.success && !item?.skipped).length;
+    const skippedCount = results.filter(([, item]) => item?.success && item?.skipped).length;
+    const failed = results.filter(([, item]) => !item?.success);
+    const statusParts = [`Saved ${savedCount}`];
+
+    if (skippedCount > 0) {
+      statusParts.push(`skipped ${skippedCount}`);
+    }
+    if (failed.length > 0) {
+      statusParts.push(`failed ${failed.length}: ${failed.map(([name]) => name).join(', ')}`);
+    }
+
+    setGeoRunnerStatus(statusParts.join(' · '));
+
+    if (currentView === 'geo-dashboard') {
+      await renderGeoDashboard();
+    }
+  });
 }
 
 async function renderGeoDashboard() {
@@ -843,7 +878,7 @@ async function renderGeoDashboard() {
     const citations = Array.isArray(run.citations) ? run.citations : [];
     const mentions = Array.isArray(run.mentions) ? run.mentions : [];
     const diagnostics = Array.isArray(run.diagnostics) ? run.diagnostics : [];
-    const topCitations = citations.slice(0, 4);
+    const answerPreview = createGeoAnswerPreview(run.answerMarkdown || run.answerText || '');
     const provider = getProviderById(String(run.provider || '').toLowerCase());
     const providerIconSrc = provider ? (isDarkTheme() && provider.iconDark ? provider.iconDark : provider.icon) : '';
 
@@ -857,10 +892,17 @@ async function renderGeoDashboard() {
           <span class="geo-run-date">${escapeHtml(createdAt)}</span>
         </div>
         <div class="geo-run-query">${escapeHtml(run.query || 'Untitled GEO run')}</div>
+        ${answerPreview ? `
+          <div class="geo-section">
+            <div class="geo-section-title">Answer</div>
+            <div class="geo-answer-preview">${escapeHtml(answerPreview)}</div>
+          </div>
+        ` : ''}
         <div class="geo-badges">
           <span class="geo-badge ${run.scores?.targetMentioned ? 'good' : 'bad'}">Mention ${run.scores?.targetMentioned ? 'yes' : 'no'}</span>
           <span class="geo-badge ${run.scores?.targetCited ? 'good' : 'bad'}">Citation ${run.scores?.targetCited ? 'yes' : 'no'}</span>
           <span class="geo-badge">Voice ${formatPercent(run.scores?.shareOfVoice || 0)}</span>
+          <span class="geo-badge">Sources ${citations.length}</span>
           ${run.scores?.targetRank ? `<span class="geo-badge">Rank ${run.scores.targetRank}</span>` : ''}
         </div>
         ${mentions.length > 0 ? `
@@ -871,12 +913,15 @@ async function renderGeoDashboard() {
             </div>
           </div>
         ` : ''}
-        ${topCitations.length > 0 ? `
+        ${citations.length > 0 ? `
           <div class="geo-section">
             <div class="geo-section-title">Sources</div>
-            ${topCitations.map(citation => `
+            ${citations.map(citation => `
               <a class="geo-source" href="${escapeHtml(citation.url)}" target="_blank">
-                <span>${escapeHtml(citation.domain)}</span>
+                <span>
+                  <strong>${escapeHtml(citation.domain)}</strong>
+                  ${citation.title && citation.title !== citation.domain ? `<em>${escapeHtml(citation.title)}</em>` : ''}
+                </span>
                 <small>${escapeHtml(citation.sourceRole || 'third_party')} · ${escapeHtml(citation.sourceType || 'unknown')}</small>
               </a>
             `).join('')}
@@ -896,6 +941,17 @@ async function renderGeoDashboard() {
       </div>
     `;
   }).join('');
+}
+
+function createGeoAnswerPreview(answerText) {
+  const compactText = String(answerText || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#*_>`\[\]()]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!compactText) return '';
+  return compactText.length > 420 ? `${compactText.slice(0, 417)}...` : compactText;
 }
 
 function updateGeoSummary(runs) {
@@ -992,6 +1048,7 @@ async function collectLoadedGeoAnswers() {
   }
 
   setGeoRunnerStatus(`Collecting ${providerIds.length} loaded provider answers...`);
+  geoCollectionResults = new Map();
 
   providerIds.forEach(providerId => {
     const iframe = loadedIframes.get(providerId);
