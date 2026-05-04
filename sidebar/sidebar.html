@@ -131,6 +131,17 @@
         <h2>GEO Dashboard</h2>
         <button id="geo-refresh-btn" title="Refresh GEO runs"><span class="material-symbols-outlined">refresh</span></button>
       </div>
+      <div id="geo-runner">
+        <textarea id="geo-question-input" placeholder="Enter an AI answer monitoring question..."></textarea>
+        <div id="geo-provider-picker">
+          <!-- GEO provider checkboxes render here -->
+        </div>
+        <div class="geo-runner-actions">
+          <button id="geo-send-selected-btn" class="geo-primary-btn"><span class="material-symbols-outlined">send</span> Send to Selected</button>
+          <button id="geo-collect-loaded-btn"><span class="material-symbols-outlined">download</span> Collect Loaded Answers</button>
+        </div>
+        <div id="geo-runner-status"></div>
+      </div>
       <div id="geo-summary">
         <div class="geo-stat">
           <span class="geo-stat-value" id="geo-total-runs">0</span>

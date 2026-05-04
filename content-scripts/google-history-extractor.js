@@ -335,6 +335,57 @@
     return extractCitationCards(root);
   }
 
+  async function saveCurrentGeoRunFromSidebar() {
+    const conversation = extractConversation();
+    const conversationId = generateConversationId(conversation.url, conversation.title);
+    conversation.conversationId = conversationId;
+
+    const duplicateCheck = await checkForDuplicate(conversationId);
+    if (duplicateCheck.isDuplicate) {
+      const existingContent = (duplicateCheck.existingConversation.content || '').trim();
+      const newContent = (conversation.content || '').trim();
+
+      if (existingContent === newContent) {
+        return { success: true, skipped: true };
+      }
+
+      conversation.overwriteId = duplicateCheck.existingConversation.id;
+      conversation.timestamp = duplicateCheck.existingConversation.timestamp;
+    }
+
+    return new Promise((resolve) => {
+      chrome.runtime.sendMessage({
+        action: 'saveConversationFromPage',
+        payload: conversation
+      }, (response) => {
+        if (chrome.runtime.lastError) {
+          resolve({ success: false, error: chrome.runtime.lastError.message });
+          return;
+        }
+        resolve(response || { success: false, error: 'No response' });
+      });
+    });
+  }
+
+  window.addEventListener('message', async (event) => {
+    if (event?.data?.type !== 'INSIDEBAR_SAVE_GEO_RUN') return;
+
+    try {
+      const response = await saveCurrentGeoRunFromSidebar();
+      event.source?.postMessage({
+        type: 'INSIDEBAR_SAVE_GEO_RUN_RESULT',
+        provider: 'Google',
+        response
+      }, '*');
+    } catch (error) {
+      event.source?.postMessage({
+        type: 'INSIDEBAR_SAVE_GEO_RUN_RESULT',
+        provider: 'Google',
+        response: { success: false, error: error.message }
+      }, '*');
+    }
+  });
+
   // Handle save button click
   async function handleSaveClick(e) {
     if (e) {

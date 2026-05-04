@@ -17,8 +17,20 @@
     grok: ['textarea', '.tiptap', '.ProseMirror'],
     deepseek: ['textarea.ds-scroll-area'],
     google: ['textarea.ITIRGe', 'textarea[aria-label="Ask anything"]', 'textarea[maxlength="8192"]'],
+    perplexity: ['#ask-input', '[data-lexical-editor="true"][role="textbox"]'],
     // Copilot uses textarea with id="userInput" or data-testid="composer-input"
     copilot: ['textarea#userInput', 'textarea[data-testid="composer-input"]', 'textarea[placeholder*="Message Copilot"]']
+  };
+
+  const PROVIDER_SEND_BUTTON_SELECTORS = {
+    chatgpt: ['button[data-testid="send-button"]', 'button[data-testid="fruitjuice-send-button"]', 'button[aria-label*="Send"]'],
+    claude: ['button[aria-label*="Send"]', 'button[data-testid*="send"]'],
+    gemini: ['button[aria-label*="Send"]', 'button[data-testid*="send"]'],
+    grok: ['button[aria-label*="Send"]', 'button[type="submit"]'],
+    deepseek: ['button[aria-label*="Send"]', 'button[type="submit"]'],
+    google: ['button[data-xid="input-plate-send-button"]', 'button[aria-label="Send"]', 'button.OEueve'],
+    perplexity: ['button[data-testid="submit-button"]', 'button[aria-label="Submit"]'],
+    copilot: ['button[data-testid="submit-button"]', 'button[aria-label*="Submit"]', 'button[aria-label*="Send"]']
   };
 
   // Detect which provider we're on based on hostname
@@ -36,6 +48,8 @@
       return 'deepseek';
     } else if (hostname.includes('google.com') && window.location.search.includes('udm=50')) {
       return 'google';
+    } else if (hostname.includes('perplexity.ai')) {
+      return 'perplexity';
     } else if (hostname.includes('copilot.microsoft.com') || hostname.includes('bing.com/chat')) {
       return 'copilot';
     }
@@ -114,6 +128,48 @@
     }
   }
 
+  function findSendButton(provider) {
+    const selectors = PROVIDER_SEND_BUTTON_SELECTORS[provider] || [];
+
+    for (const selector of selectors) {
+      const button = document.querySelector(selector);
+      if (button) return button;
+    }
+
+    const labels = ['Send', 'Submit', '发送', '提交', '送信', '전송'];
+    return Array.from(document.querySelectorAll('button')).find(button => {
+      const label = [
+        button.getAttribute('aria-label'),
+        button.getAttribute('title'),
+        button.textContent
+      ].filter(Boolean).join(' ');
+
+      return labels.some(item => label.includes(item));
+    }) || null;
+  }
+
+  function submitPrompt(provider) {
+    setTimeout(() => {
+      const button = findSendButton(provider);
+      if (button && !button.disabled) {
+        button.click();
+        return;
+      }
+
+      const activeElement = document.activeElement;
+      if (activeElement) {
+        activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'Enter',
+          code: 'Enter',
+          keyCode: 13,
+          which: 13,
+          bubbles: true,
+          cancelable: true
+        }));
+      }
+    }, 350);
+  }
+
   // Handle text injection message
   function handleTextInjection(event) {
     // Validate event data structure
@@ -162,6 +218,11 @@
       const success = injectTextIntoElement(element, text);
       if (!success) {
         console.error(`[Text Injection] Failed to inject text into ${provider}`);
+        return;
+      }
+
+      if (event.data.submit === true) {
+        submitPrompt(provider);
       }
     } else {
       // Retry after a short delay in case page is still loading
@@ -174,7 +235,10 @@
           }
         }
         if (retryElement) {
-          injectTextIntoElement(retryElement, text);
+          const success = injectTextIntoElement(retryElement, text);
+          if (success && event.data.submit === true) {
+            submitPrompt(provider);
+          }
         } else {
           console.error(`[Text Injection] ${provider} editor not found`);
         }

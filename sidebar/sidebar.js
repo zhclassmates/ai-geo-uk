@@ -479,7 +479,7 @@ async function waitForIframeReady(providerId) {
 }
 
 // Inject selected text into provider iframe
-async function injectTextIntoProvider(providerId, text) {
+async function injectTextIntoProvider(providerId, text, options = {}) {
   if (!text || !providerId) {
     return;
   }
@@ -498,7 +498,8 @@ async function injectTextIntoProvider(providerId, text) {
     iframe.contentWindow.postMessage(
       {
         type: 'INJECT_TEXT',
-        text: text
+        text: text,
+        submit: options.submit === true
       },
       '*' // We're posting to same-origin AI provider domains
     );
@@ -804,9 +805,14 @@ function setupGeoDashboard() {
   if (refreshBtn) {
     refreshBtn.addEventListener('click', renderGeoDashboard);
   }
+
+  document.getElementById('geo-send-selected-btn')?.addEventListener('click', sendGeoQuestionToSelectedProviders);
+  document.getElementById('geo-collect-loaded-btn')?.addEventListener('click', collectLoadedGeoAnswers);
+  renderGeoProviderPicker();
 }
 
 async function renderGeoDashboard() {
+  await renderGeoProviderPicker();
   const listContainer = document.getElementById('geo-run-list');
   let runs = [];
 
@@ -908,6 +914,105 @@ function updateGeoSummary(runs) {
 
 function formatPercent(value) {
   return `${Math.round((Number(value) || 0) * 100)}%`;
+}
+
+async function renderGeoProviderPicker() {
+  const picker = document.getElementById('geo-provider-picker');
+  if (!picker) return;
+
+  const providers = (await getEnabledProviders())
+    .filter(provider => ['chatgpt', 'perplexity', 'google', 'gemini', 'claude', 'grok', 'copilot', 'deepseek'].includes(provider.id));
+  const useDarkIcons = isDarkTheme();
+
+  picker.innerHTML = providers.map(provider => `
+    <label class="geo-provider-option">
+      <input type="checkbox" class="geo-provider-checkbox" value="${escapeHtml(provider.id)}" ${provider.supportsCitations ? 'checked' : ''}>
+      <img class="provider-icon-small" src="${useDarkIcons && provider.iconDark ? provider.iconDark : provider.icon}" alt="${escapeHtml(provider.name)}">
+      <span>${escapeHtml(provider.name)}</span>
+    </label>
+  `).join('');
+}
+
+function getSelectedGeoProviderIds() {
+  return Array.from(document.querySelectorAll('.geo-provider-checkbox:checked'))
+    .map(input => input.value)
+    .filter(Boolean);
+}
+
+function setGeoRunnerStatus(message) {
+  const status = document.getElementById('geo-runner-status');
+  if (status) status.textContent = message || '';
+}
+
+async function sendGeoQuestionToSelectedProviders() {
+  const textarea = document.getElementById('geo-question-input');
+  const question = textarea?.value.trim();
+  const providerIds = getSelectedGeoProviderIds();
+
+  if (!question) {
+    showToast('Enter a GEO question first');
+    return;
+  }
+
+  if (providerIds.length === 0) {
+    showToast('Select at least one provider');
+    return;
+  }
+
+  await chrome.storage.local.set({
+    lastGeoQuestion: question,
+    lastGeoProviderIds: providerIds,
+    lastGeoRunStartedAt: Date.now()
+  });
+
+  for (let i = 0; i < providerIds.length; i += 1) {
+    const providerId = providerIds[i];
+    const provider = await getProviderByIdWithSettings(providerId);
+    setGeoRunnerStatus(`Sending to ${provider?.name || providerId} (${i + 1}/${providerIds.length})...`);
+
+    try {
+      await switchProvider(providerId);
+      await injectTextIntoProvider(providerId, question, { submit: true });
+      await sleep(900);
+    } catch (error) {
+      console.error(`Failed to send GEO question to ${providerId}:`, error);
+    }
+  }
+
+  setGeoRunnerStatus('Sent. Wait for answers to finish, then click Collect Loaded Answers.');
+  showToast('GEO question sent');
+}
+
+async function collectLoadedGeoAnswers() {
+  const providerIds = getSelectedGeoProviderIds().filter(providerId => loadedIframes.has(providerId));
+
+  if (providerIds.length === 0) {
+    showToast('No selected providers are loaded');
+    return;
+  }
+
+  setGeoRunnerStatus(`Collecting ${providerIds.length} loaded provider answers...`);
+
+  providerIds.forEach(providerId => {
+    const iframe = loadedIframes.get(providerId);
+    try {
+      iframe?.contentWindow?.postMessage({
+        type: 'INSIDEBAR_SAVE_GEO_RUN',
+        providerId
+      }, '*');
+    } catch (error) {
+      console.error(`Failed to request GEO save from ${providerId}:`, error);
+    }
+  });
+
+  setTimeout(async () => {
+    await renderGeoDashboard();
+    setGeoRunnerStatus('Collect requested. Check cards below for saved runs.');
+  }, 1500);
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 async function renderPromptList(prompts = null) {
